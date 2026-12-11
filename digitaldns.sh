@@ -8,7 +8,7 @@
 # ------------------------------------------------------------------
 # CONFIGURATION CONSTANTS - EDIT THESE VALUES AS NEEDED
 # ------------------------------------------------------------------
-# Repository URL (where docker-compose.yaml and .env.example are hosted)
+# Repository URL (where docker-compose.yml and .env.example are hosted)
 readonly REPO_URL="https://github.com/Digitalweb-ir/DigitalNetworkDNS"
 readonly REPO_BRANCH="main"
 readonly REPO_RAW_BASE="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/${REPO_BRANCH}"
@@ -380,7 +380,7 @@ download_project_files() {
     print_header "Downloading Project Files"
 
     local files=(
-        "docker-compose.yaml:$REPO_RAW_BASE/docker-compose.yaml:Docker Compose file"
+        "docker-compose.yml:$REPO_RAW_BASE/docker-compose.yml:Docker Compose file"
         ".env.example:$REPO_RAW_BASE/.env.example:Environment example file"
         "init.sql:$REPO_RAW_BASE/init.sql:PostgreSQL init script"
     )
@@ -574,7 +574,7 @@ run_install() {
 # DOCKER COMPOSE OPERATIONS
 # ------------------------------------------------------------------
 get_compose_file() {
-    echo "$INSTALL_DIR/docker-compose.yaml"
+    echo "$INSTALL_DIR/docker-compose.yml"
 }
 
 run_compose() {
@@ -859,7 +859,7 @@ ${BOLD}FILES:${NC}
     Install dir:    $INSTALL_DIR
     Data dir:       $DATA_DIR
     Config file:    $INSTALL_DIR/.env
-    Compose file:   $INSTALL_DIR/docker-compose.yaml
+    Compose file:   $INSTALL_DIR/docker-compose.yml
     Script:         $BINARY_PATH
 
 ${BOLD}REPOSITORY:${NC}
