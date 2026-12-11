@@ -299,32 +299,22 @@ install_docker() {
 
     print_info "Installing Docker using custom script from $DOCKER_INSTALL_SCRIPT_URL"
 
-    # Download and run the custom Docker installation script
+    # Download and run the custom Docker installation script directly via bash
     local docker_script_url="$DOCKER_INSTALL_SCRIPT_URL"
-    local temp_script="/tmp/get-docker.sh"
 
-    print_step "Downloading Docker installation script..."
-    if curl -fsSL "$docker_script_url" -o "$temp_script"; then
-        print_success "Docker installation script downloaded"
+    print_step "Downloading and running Docker installation script..."
+    if curl -fsSL "$docker_script_url" | bash; then
+        print_success "Docker installed successfully"
 
-        print_step "Running Docker installation script..."
-        if bash "$temp_script"; then
-            print_success "Docker installed successfully"
+        # Start and enable Docker service
+        systemctl enable docker &>/dev/null
+        systemctl start docker &>/dev/null
 
-            # Start and enable Docker service
-            systemctl enable docker &>/dev/null
-            systemctl start docker &>/dev/null
-
-            # Verify installation
-            if check_docker; then
-                rm -f "$temp_script"
-                return 0
-            fi
+        # Verify installation
+        if check_docker; then
+            return 0
         fi
     fi
-
-    # Cleanup on failure
-    rm -f "$temp_script"
 
     print_error "Failed to install Docker"
     exit 1
