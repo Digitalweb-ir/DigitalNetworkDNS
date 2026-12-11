@@ -25,15 +25,15 @@ readonly BINARY_PATH="/usr/local/bin/digitaldns"
 readonly REQUIRED_PACKAGES=("curl" "wget" "jq")
 
 # Required environment variables to prompt during installation
-# Format: "VAR_NAME:Description:Default_Value:Validation_Regex"
+# Format: "VAR_NAME|Description|Default_Value|Validation_Regex" (using | as delimiter to avoid conflicts with URLs/regex)
 readonly REQUIRED_ENV_VARS=(
-    "APP_DOMAIN:Domain name for DigitalDNS (e.g., dns.example.com)::^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$"
-    "PUBLIC_BASE_URL:Public base URL for frontend (e.g., https://dns.example.com)::^https?://.+"
-    "API_PUBLIC_URL:Public API URL (e.g., https://api.example.com)::^https?://.+"
-    "SMS_PROVIDER:SMS provider (console/melipayamak):console:^(console|melipayamak)$"
-    "DNS_WEBSERVER_PASSWORD:Password for PowerDNS Recursor webserver/API::^.{16,}$"
-    "DJANGO_SECRET_KEY:Django secret key (leave empty to auto-generate)::^(.{50,})?$"
-    "POSTGRES_PASSWORD:PostgreSQL password (leave empty to auto-generate)::^(.{16,})?$"
+    "APP_DOMAIN|Domain name for DigitalDNS (e.g., dns.example.com)||^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$"
+    "PUBLIC_BASE_URL|Public base URL for frontend (e.g., https://dns.example.com)||^https?://.+"
+    "API_PUBLIC_URL|Public API URL (e.g., https://api.example.com)||^https?://.+"
+    "SMS_PROVIDER|SMS provider (console/melipayamak)|console|^(console|melipayamak)$"
+    "DNS_WEBSERVER_PASSWORD|Password for PowerDNS Recursor webserver/API||^.{16,}$"
+    "DJANGO_SECRET_KEY|Django secret key (leave empty to auto-generate)||^(.{50,})?$"
+    "POSTGRES_PASSWORD|PostgreSQL password (leave empty to auto-generate)||^(.{16,})?$"
 )
 
 # Docker Compose project name
@@ -451,7 +451,7 @@ configure_environment() {
     local env_updates=()
 
     for var_def in "${REQUIRED_ENV_VARS[@]}"; do
-        IFS=':' read -r var_name description default_value validation_regex <<< "$var_def"
+        IFS='|' read -r var_name description default_value validation_regex <<< "$var_def"
 
         local current_value
         current_value=$(grep "^$var_name=" "$env_file" | cut -d'=' -f2-)
