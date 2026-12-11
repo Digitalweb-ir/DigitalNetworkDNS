@@ -389,11 +389,10 @@ download_file() {
 download_project_files() {
     print_header "Downloading Project Files"
 
-    # Construct full URLs explicitly with full URLs (not relying on variable expansion in array)
-    local REPO_RAW_BASE_FULL="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/"
-    local compose_url="${REPO_RAW_BASE_FULL}docker-compose.yml"
-    local env_example_url="${REPO_RAW_BASE_FULL}.env.example"
-    local init_sql_url="${REPO_RAW_BASE_FULL}init.sql"
+    # Construct full URLs explicitly - hardcode to avoid any variable expansion issues
+    local compose_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/docker-compose.yml"
+    local env_example_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/.env.example"
+    local init_sql_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/init.sql"
 
     local files=(
         "docker-compose.yml:${compose_url}:Docker Compose file"
