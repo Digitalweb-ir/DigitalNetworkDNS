@@ -637,6 +637,35 @@ cmd_status() {
     run_compose ps
 }
 
+# ------------------------------------------------------------------
+# DJANGO CLI - Run Django management commands
+# ------------------------------------------------------------------
+cmd_cli() {
+    if [[ $# -lt 1 ]]; then
+        print_error "Usage: digitaldns cli <command> [args...]"
+        print_info "Example: digitaldns cli createsuperuser"
+        print_info "Example: digitaldns cli migrate"
+        print_info "Example: digitaldns cli shell"
+        exit 1
+    fi
+
+    if [[ ! -f "$INSTALL_DIR/.env" ]]; then
+        print_error "DigitalDNS not installed. Run 'digitaldns install' first."
+        exit 1
+    fi
+
+    # Check if backend service is running
+    if ! run_compose ps --services --filter "status=running" | grep -q "^backend$"; then
+        print_warn "Backend service is not running. Starting it temporarily..."
+        run_compose up -d backend
+        # Wait a bit for it to be ready
+        sleep 5
+    fi
+
+    print_info "Running Django management command: $*"
+    run_compose exec backend python manage.py "$@"
+}
+
 cmd_pull() {
     print_header "Pulling Latest Images"
     run_compose pull
@@ -822,6 +851,7 @@ ${BOLD}COMMANDS:${NC}
     ${GREEN}restore${NC} <file> Restore from backup file
     ${GREEN}destroy${NC}        DESTRUCTIVE: Remove all data
     ${GREEN}version${NC}        Show version and status
+    ${GREEN}cli${NC} <cmd>      Run Django management command (e.g., createsuperuser, migrate)
     ${GREEN}help${NC}           Show this help
 
 ${BOLD}EXAMPLES:${NC}
@@ -831,6 +861,9 @@ ${BOLD}EXAMPLES:${NC}
     digitaldns backup
     digitaldns restore /var/lib/digitaldns/backups/backup_20250115.sql.gz
     digitaldns update
+    digitaldns cli createsuperuser
+    digitaldns cli migrate
+    digitaldns cli shell
 
 ${BOLD}FILES:${NC}
     Install dir:    $INSTALL_DIR
@@ -890,6 +923,10 @@ main() {
             ;;
         version)
             cmd_version
+            ;;
+        cli)
+            shift
+            cmd_cli "$@"
             ;;
         help|--help|-h)
             show_help

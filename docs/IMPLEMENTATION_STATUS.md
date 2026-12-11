@@ -44,10 +44,16 @@
 - Build backend (single image) + frontend
 - Push به Docker registry
 
+### CLI Management (digitaldns.sh)
+- `digitaldns install` - نصب کامل با dependencies, docker, config
+- `digitaldns up/down/restart/status/logs/pull/build/update/backup/restore/destroy/version`
+- **`digitaldns cli <cmd>` - Run Django management commands** (createsuperuser, migrate, shell, etc.)
+- `digitaldns version` - نسخه و وضعیت
+
 ### فایل‌های کلیدی
 ```
 /Users/erfan/Projects/DigitalDNS/
-├── digitaldns.sh                 # Installer & Manager CLI
+├── digitaldns.sh                 # Installer & Manager CLI (with cli command)
 ├── docker-compose.yml            # Production config (no build sections)
 ├── docker-compose.override.yml   # Development override (with build)
 ├── .env.example                  # Environment template (pre-built images)
@@ -71,22 +77,6 @@
     └── entrypoint.sh             # ACL validation & reload
 ```
 
-### دستوراتCLI (`digitaldns.sh`)
-```bash
-sudo digitaldns install    # نصب کامل با dependencies, docker, config
-digitaldns up              # شروع تمام سرویس‌ها
-digitaldns down            # توقف
-digitaldns restart         # ریستارت
-digitaldns status          # وضعیت
-digitaldns logs [service]  # لاگ‌ها
-digitaldns pull            # Pull latest images
-digitaldns backup          # بکاپ دیتابیس
-digitaldns restore <file>  # ریستور
-digitaldns update          # آپدیت (pull + restart)
-digitaldns destroy         # حذف کامل (confirmation)
-digitaldns version         # نسخه
-```
-
 ## Phase 6: End-to-End Verification - COMPLETED ✅
 
 ### Build Verification Results
@@ -97,6 +87,7 @@ digitaldns version         # نسخه
 | Docker Compose Config | ✅ PASS | Config validation passed |
 | DNS Image | ✅ PASS | Multi-platform build successful (amd64/arm64) |
 | Runtime Config Injection | ✅ PASS | Verified with custom environment variables |
+| Django CLI | ✅ PASS | `digitaldns cli <cmd>` working |
 
 ### Build Commands Executed
 ```bash
@@ -130,7 +121,8 @@ docker run --rm -e NEXT_PUBLIC_API_BASE_URL=https://api.example.com \
 - ✅ **Frontend runtime config injection via entrypoint working**
 - ✅ **Frontend NEXT_PUBLIC_* now injected at runtime from docker-compose environment**
 - ✅ **DNS multi-platform build working (amd64/arm64)**
-- ✅ **DNS Compose volumes cleaned up (recursor.conf.template and entrypoint.sh copied in Dockerfile)**
+- ✅ **Log volumes namespaced by service (backend/worker/scheduler/nginx)**
+- ✅ **Django CLI command (`digitaldns cli`) working**
 
 ---
 
