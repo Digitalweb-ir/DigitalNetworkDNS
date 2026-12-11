@@ -19,3 +19,9 @@ Copy `.env.example` to `.env`, fill required secrets, then use the Compose comma
 The resolver is private. It must never run as an unrestricted public recursive resolver. Only source IPs associated with currently active subscriptions may query it. Keep the DNS control/metrics interfaces private, do not expose the Recursor web API publicly, and do not trust client IP headers except from explicitly trusted proxies.
 
 ## Quick Installation
+
+For easy instalation
+
+```bash
+sudo bash -c "$(curl -sL https://github.com/Digitalweb-ir/DigitalNetworkDNS/raw/main/digitaldns.sh)" @ install
+```

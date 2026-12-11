@@ -9,9 +9,9 @@
 # CONFIGURATION CONSTANTS - EDIT THESE VALUES AS NEEDED
 # ------------------------------------------------------------------
 # Repository URL (where docker-compose.yaml and .env.example are hosted)
-readonly REPO_URL="https://github.com/digitaldns/digitaldns"
+readonly REPO_URL="https://github.com/Digitalweb-ir/DigitalNetworkDNS"
 readonly REPO_BRANCH="main"
-readonly REPO_RAW_BASE="https://raw.githubusercontent.com/digitaldns/digitaldns/${REPO_BRANCH}"
+readonly REPO_RAW_BASE="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/${REPO_BRANCH}"
 
 # Docker installation script URL (from custom repo)
 readonly DOCKER_INSTALL_SCRIPT_URL="https://github.com/erfanask-dev/docker-script/raw/main/get-docker.sh"
