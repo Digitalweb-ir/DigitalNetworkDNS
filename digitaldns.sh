@@ -380,9 +380,9 @@ download_project_files() {
     print_header "Downloading Project Files"
 
     local files=(
-        "docker-compose.yml:$REPO_RAW_BASE/docker-compose.yml:Docker Compose file"
-        ".env.example:$REPO_RAW_BASE/.env.example:Environment example file"
-        "init.sql:$REPO_RAW_BASE/init.sql:PostgreSQL init script"
+        "docker-compose.yml:${REPO_RAW_BASE}docker-compose.yml:Docker Compose file"
+        ".env.example:${REPO_RAW_BASE}.env.example:Environment example file"
+        "init.sql:${REPO_RAW_BASE}init.sql:PostgreSQL init script"
     )
 
     for entry in "${files[@]}"; do
