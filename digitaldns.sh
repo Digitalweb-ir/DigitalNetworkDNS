@@ -389,19 +389,15 @@ download_file() {
 download_project_files() {
     print_header "Downloading Project Files"
 
-    # Construct full URLs explicitly - hardcode to avoid any variable expansion issues
-    local compose_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/docker-compose.yml"
-    local env_example_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/.env.example"
-    local init_sql_url="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/init.sql"
-
+    # Use | as delimiter to avoid conflicts with https:// URLs
     local files=(
-        "docker-compose.yml:${compose_url}:Docker Compose file"
-        ".env.example:${env_example_url}:Environment example file"
-        "init.sql:${init_sql_url}:PostgreSQL init script"
+        "docker-compose.yml|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/docker-compose.yml|Docker Compose file"
+        ".env.example|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/.env.example|Environment example file"
+        "init.sql|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/init.sql|PostgreSQL init script"
     )
 
     for entry in "${files[@]}"; do
-        IFS=':' read -r local_path remote_url description <<< "$entry"
+        IFS='|' read -r local_path remote_url description <<< "$entry"
 
         # Create parent directory if needed
         local parent_dir="$(dirname "$INSTALL_DIR/$local_path")"
