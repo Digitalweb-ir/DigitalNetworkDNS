@@ -1,0 +1,320 @@
+# DigitalDNS - Docker Compose Production Configuration
+# This file defines all services for production deployment.
+# Override with docker-compose.override.yml for development.
+
+services:
+  # ============================================================
+  # FRONTEND - Next.js Application
+  # ============================================================
+  frontend:
+    image: ${FRONTEND_IMAGE:-erfan1010/digitaldns-frontend:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-frontend
+    restart: unless-stopped
+    networks:
+      - frontend
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_APP_NAME=${NEXT_PUBLIC_APP_NAME:-DigitalDNS}
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://backend:8000/api/v1}
+      - NEXT_PUBLIC_ONBOARDING_ENABLED=${NEXT_PUBLIC_ONBOARDING_ENABLED:-true}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # ============================================================
+  # BACKEND - Django API Server (Web)
+  # ============================================================
+  backend:
+    image: ${BACKEND_IMAGE:-erfan1010/digitaldns-backend:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-backend
+    restart: unless-stopped
+    networks:
+      - frontend
+      - backend
+      - dns
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
+      - PYTHONUNBUFFERED=1
+    command: gunicorn digitaldns.wsgi:application --bind 0.0.0.0:8000 --workers 4 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+    volumes:
+      - backend_static:/app/static
+      - backend_media:/app/media
+      - ${DATA_DIR}/logs/backend:/var/log/digitaldns
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  # ============================================================
+  # CELERY WORKER - Async Task Processing
+  # ============================================================
+  worker:
+    image: ${BACKEND_IMAGE:-erfan1010/digitaldns-backend:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-worker
+    restart: unless-stopped
+    networks:
+      - backend
+      - dns
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
+      - PYTHONUNBUFFERED=1
+    command: celery -A digitaldns worker -l INFO --concurrency=4 -Q default,acl,dns
+    volumes:
+      - ${DATA_DIR}/logs/worker:/var/log/digitaldns
+      - ${DATA_DIR}/dns:/var/lib/digitaldns/dns:rw
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "celery", "-A", "digitaldns", "inspect", "ping", "-d", "celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # ============================================================
+  # CELERY BEAT - Periodic Task Scheduler
+  # ============================================================
+  scheduler:
+    image: ${BACKEND_IMAGE:-erfan1010/digitaldns-backend:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-scheduler
+    restart: unless-stopped
+    networks:
+      - backend
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
+      - PYTHONUNBUFFERED=1
+    command: celery -A digitaldns beat -l INFO --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    volumes:
+      - ${DATA_DIR}/logs/scheduler:/var/log/digitaldns
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "celery.*beat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+
+  # ============================================================
+  # POSTGRESQL - Primary Database
+  # ============================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-postgres
+    restart: unless-stopped
+    networks:
+      - backend
+    env_file:
+      - .env
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - ${DATA_DIR}/postgres:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # ============================================================
+  # REDIS - Cache and Celery Broker
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-redis
+    restart: unless-stopped
+    networks:
+      - backend
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - ${DATA_DIR}/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # ============================================================
+  # POWERDNS RECURSOR - Recursive DNS Resolver
+  # ============================================================
+  dns-recursor:
+    image: ${DNS_IMAGE:-erfan1010/digitaldns-dns-recursor:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-dns-recursor
+    restart: unless-stopped
+    networks:
+      - dns
+    env_file:
+      - .env
+    environment:
+      - PDNS_RECURSOR_CONFIG_DIR=/etc/pdns-recursor
+    volumes:
+      - ${DATA_DIR}/dns:/var/lib/digitaldns/dns
+    ports:
+      - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/udp"
+      - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/tcp"
+    # Control socket and metrics on private network only
+    # No ports published for control/metrics - accessed via docker exec or private network
+    healthcheck:
+      test: ["CMD", "rec_control", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    read_only: false
+    tmpfs:
+      - /run:exec,size=10m
+      - /tmp:exec,size=50m
+
+# ============================================================
+# NETWORKS
+# ============================================================
+networks:
+  frontend:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-frontend
+    driver: bridge
+    internal: false  # Public access for HTTPS
+  backend:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-backend
+    driver: bridge
+    internal: true   # Private - no external access
+  dns:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-dns
+    driver: bridge
+    internal: false  # DNS public port 53, but control private
+
+# ============================================================
+# VOLUMES
+# ============================================================
+volumes:
+  # Named volumes for data that should persist in Docker volume management
+  backend_static:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-backend-static
+  backend_media:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-backend-media
