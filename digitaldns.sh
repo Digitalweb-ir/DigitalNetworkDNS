@@ -308,7 +308,7 @@ install_docker() {
         print_success "Docker installation script downloaded"
 
         print_step "Running Docker installation script..."
-        if sh "$temp_script"; then
+        if bash "$temp_script"; then
             print_success "Docker installed successfully"
 
             # Start and enable Docker service
