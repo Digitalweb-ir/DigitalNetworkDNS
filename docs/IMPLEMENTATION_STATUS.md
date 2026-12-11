@@ -123,6 +123,7 @@ docker run --rm -e NEXT_PUBLIC_API_BASE_URL=https://api.example.com \
 - ✅ **DNS multi-platform build working (amd64/arm64)**
 - ✅ **Log volumes namespaced by service (backend/worker/scheduler/nginx)**
 - ✅ **Django CLI command (`digitaldns cli`) working**
+- ✅ **Download retry logic with proper error handling**
 
 ---
 

@@ -364,25 +364,41 @@ download_file() {
     local url="$1"
     local output="$2"
     local description="$3"
+    local max_retries=3
+    local retry_delay=2
 
     print_step "Downloading $description..."
 
-    if curl -fsSL "$url" -o "$output"; then
-        print_success "Downloaded $description"
-        return 0
-    else
-        print_error "Failed to download $description from $url"
-        return 1
-    fi
+    for attempt in $(seq 1 $max_retries); do
+        if curl -fsSL --connect-timeout 10 --max-time 30 "$url" -o "$output"; then
+            print_success "Downloaded $description"
+            return 0
+        else
+            print_warn "Download attempt $attempt/$max_retries failed for $description"
+            if [[ $attempt -lt $max_retries ]]; then
+                print_info "Retrying in $retry_delay seconds..."
+                sleep $retry_delay
+            fi
+        fi
+    done
+
+    print_error "Failed to download $description from $url after $max_retries attempts"
+    return 1
 }
 
 download_project_files() {
     print_header "Downloading Project Files"
 
+    # Construct full URLs explicitly with full URLs (not relying on variable expansion in array)
+    local REPO_RAW_BASE_FULL="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/"
+    local compose_url="${REPO_RAW_BASE_FULL}docker-compose.yml"
+    local env_example_url="${REPO_RAW_BASE_FULL}.env.example"
+    local init_sql_url="${REPO_RAW_BASE_FULL}init.sql"
+
     local files=(
-        "docker-compose.yml:${REPO_RAW_BASE}docker-compose.yml:Docker Compose file"
-        ".env.example:${REPO_RAW_BASE}.env.example:Environment example file"
-        "init.sql:${REPO_RAW_BASE}init.sql:PostgreSQL init script"
+        "docker-compose.yml:${compose_url}:Docker Compose file"
+        ".env.example:${env_example_url}:Environment example file"
+        "init.sql:${init_sql_url}:PostgreSQL init script"
     )
 
     for entry in "${files[@]}"; do
@@ -391,6 +407,9 @@ download_project_files() {
         # Create parent directory if needed
         local parent_dir="$(dirname "$INSTALL_DIR/$local_path")"
         mkdir -p "$parent_dir"
+
+        # Debug: print the URL being used
+        print_info "Downloading $description from: $remote_url"
 
         download_file "$remote_url" "$INSTALL_DIR/$local_path" "$description" || exit 1
     done
