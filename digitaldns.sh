@@ -28,8 +28,6 @@ readonly REQUIRED_PACKAGES=("curl" "wget" "jq")
 # Format: "VAR_NAME|Description|Default_Value|Validation_Regex" (using | as delimiter to avoid conflicts with URLs/regex)
 readonly REQUIRED_ENV_VARS=(
     "APP_DOMAIN|Domain name for DigitalDNS (e.g., dns.example.com)||^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$"
-    "PUBLIC_BASE_URL|Public base URL for frontend (e.g., https://dns.example.com)||^https?://.+"
-    "API_PUBLIC_URL|Public API URL (e.g., https://api.example.com)||^https?://.+"
     "SMS_PROVIDER|SMS provider (console/melipayamak)|console|^(console|melipayamak)$"
     "DNS_WEBSERVER_PASSWORD|Password for PowerDNS Recursor webserver/API||^.{16,}$"
     "DJANGO_SECRET_KEY|Django secret key (leave empty to auto-generate)||^(.{50,})?$"
@@ -510,22 +508,28 @@ check_existing_installation() {
 install_script() {
     print_header "Installing Management Script"
 
-    local script_source="$INSTALL_DIR/digitaldns.sh"
     local script_dest="$BINARY_PATH"
 
-    # If we're running from the repo, copy ourselves
-    if [[ -f "$(dirname "${BASH_SOURCE[0]}")/digitaldns.sh" ]]; then
-        cp "$(dirname "${BASH_SOURCE[0]}")/digitaldns.sh" "$script_source"
-    elif [[ -f "$0" && "$0" != "$script_dest" ]]; then
-        cp "$0" "$script_source"
+    # Check if digitaldns command already exists
+    if command -v digitaldns &>/dev/null; then
+        print_info "digitaldns command already exists, updating..."
+    else
+        print_info "digitaldns command not found, installing..."
     fi
 
-    # Copy to /usr/local/bin
-    cp "$script_source" "$script_dest"
-    chmod +x "$script_dest"
-
-    print_success "Management script installed at $script_dest"
-    print_info "You can now run 'digitaldns' from anywhere"
+    # Download the digitaldns.sh from GitHub repo root
+    local temp_script="/tmp/digitaldns-install.sh"
+    if curl -fsSL "${REPO_RAW_BASE}digitaldns.sh" -o "$temp_script"; then
+        # Remove .sh extension and install to /usr/local/bin/digitaldns
+        cp "$temp_script" "$BINARY_PATH"
+        chmod +x "$BINARY_PATH"
+        rm -f "$temp_script"
+        print_success "Management script installed at $BINARY_PATH"
+        print_info "You can now run 'digitaldns' from anywhere"
+    else
+        print_error "Failed to download management script from GitHub"
+        exit 1
+    fi
 }
 
 run_install() {
@@ -574,14 +578,9 @@ run_install() {
     print_info "Data directory: $DATA_DIR"
     print_info "Config file: $INSTALL_DIR/.env"
     echo
-    print_info "Next steps:"
-    print_info "  1. Review and customize $INSTALL_DIR/.env if needed"
-    print_info "  2. Run 'digitaldns up' to start all services"
-    print_info "  3. Access the web UI at your configured domain"
-    echo
-    print_warn "Important: Configure your firewall to allow:"
-    print_warn "  - Port 53 (UDP/TCP) for DNS"
-    print_warn "  - Port 443 (TCP) for HTTPS (if using reverse proxy)"
+    print_info "Starting services..."
+    cmd_up
+    print_info "Installation complete! Access the web UI at your configured domain."
 }
 
 # ------------------------------------------------------------------

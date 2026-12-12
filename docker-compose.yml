@@ -4,21 +4,43 @@
 
 services:
   # ============================================================
-  # FRONTEND - Next.js Application
+  # TRAEFIK - Reverse Proxy with Let's Encrypt
   # ============================================================
-  frontend:
-    image: ${FRONTEND_IMAGE:-erfan1010/digitaldns-frontend:latest}
-    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-frontend
+  traefik:
+    image: traefik:v3.0
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-traefik
     restart: unless-stopped
     networks:
       - frontend
-    environment:
-      - NODE_ENV=production
-      - NEXT_PUBLIC_APP_NAME=${NEXT_PUBLIC_APP_NAME:-DigitalDNS}
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://backend:8000/api/v1}
-      - NEXT_PUBLIC_ONBOARDING_ENABLED=${NEXT_PUBLIC_ONBOARDING_ENABLED:-true}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${DATA_DIR}/traefik:/etc/traefik
+      - ${DATA_DIR}/certs:/certs
+    command:
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=frontend"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.caserver=https://acme-v02.api.letsencrypt.org/directory"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik-dashboard.rule=Host(`traefik.${APP_DOMAIN}`)"
+      - "traefik.http.routers.traefik-dashboard.service=api@internal"
+      - "traefik.http.routers.traefik-dashboard.middlewares=traefik-auth"
+      - "traefik.http.middlewares.traefik-auth.basicauth.users=${TRAEFIK_AUTH}"
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/ping"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -31,11 +53,43 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1.0'
-          memory: 512M
+          cpus: '0.5'
+          memory: 256M
         reservations:
-          cpus: '0.25'
-          memory: 128M
+          cpus: '0.1'
+          memory: 64M
+
+  # ============================================================
+  # FRONTEND - Next.js Application
+  # ============================================================
+  frontend:
+    image: ${FRONTEND_IMAGE:-erfan1010/digitaldns-frontend:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-frontend
+    restart: unless-stopped
+    networks:
+      - frontend
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_APP_NAME=${NEXT_PUBLIC_APP_NAME:-DigitalDNS}
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-https://${APP_DOMAIN}/api/v1}
+      - NEXT_PUBLIC_ONBOARDING_ENABLED=${NEXT_PUBLIC_ONBOARDING_ENABLED:-true}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.frontend.rule=Host(`${APP_DOMAIN}`)"
+      - "traefik.http.routers.frontend.entrypoints=websecure"
+      - "traefik.http.routers.frontend.tls.certresolver=letsencrypt"
+      - "traefik.http.services.frontend.loadbalancer.server.port=3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # ============================================================
   # BACKEND - Django API Server (Web)
@@ -74,14 +128,12 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 1G
-        reservations:
-          cpus: '0.5'
-          memory: 256M
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.backend.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.backend.entrypoints=websecure"
+      - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
+      - "traefik.http.services.backend.loadbalancer.server.port=8000"
 
   # ============================================================
   # CELERY WORKER - Async Task Processing
@@ -118,14 +170,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
 
   # ============================================================
   # CELERY BEAT - Periodic Task Scheduler
@@ -160,14 +204,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-        reservations:
-          cpus: '0.1'
-          memory: 64M
 
   # ============================================================
   # POSTGRESQL - Primary Database
@@ -186,7 +222,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
       - ${DATA_DIR}/postgres:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d:ro
+      - ${APP_DIR}/init.sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -198,14 +234,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
 
   # ============================================================
   # REDIS - Cache and Celery Broker
@@ -230,14 +258,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
 
   # ============================================================
   # POWERDNS RECURSOR - Recursive DNS Resolver
@@ -270,14 +290,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
     cap_drop:
       - ALL
     cap_add:
