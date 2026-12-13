@@ -99,6 +99,12 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
       - PYTHONUNBUFFERED=1
+      # Map DJANGO_* from .env to standard Django env vars
+      - SECRET_KEY=${DJANGO_SECRET_KEY}
+      - DEBUG=${DJANGO_DEBUG}
+      - ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS}
+      - CSRF_TRUSTED_ORIGINS=${DJANGO_CSRF_TRUSTED_ORIGINS}
+      - TIME_ZONE=${TZ}
     command: gunicorn digitaldns.wsgi:application --bind 0.0.0.0:8000 --workers 4 --threads 2 --timeout 60 --access-logfile - --error-logfile -
     volumes:
       - backend_static:/app/static
@@ -142,6 +148,12 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
       - PYTHONUNBUFFERED=1
+      # Map DJANGO_* from .env to standard Django env vars (only name differences)
+      - SECRET_KEY=${DJANGO_SECRET_KEY}
+      - DEBUG=${DJANGO_DEBUG}
+      - ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS}
+      - CSRF_TRUSTED_ORIGINS=${DJANGO_CSRF_TRUSTED_ORIGINS}
+      - TIME_ZONE=${TZ}
     command: celery -A digitaldns worker -l INFO --concurrency=4 -Q default,acl,dns
     volumes:
       - ${DATA_DIR}/logs/worker:/var/log/digitaldns
@@ -177,6 +189,12 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=digitaldns.settings.production
       - PYTHONUNBUFFERED=1
+      # Map DJANGO_* from .env to standard Django env vars (only name differences)
+      - SECRET_KEY=${DJANGO_SECRET_KEY}
+      - DEBUG=${DJANGO_DEBUG}
+      - ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS}
+      - CSRF_TRUSTED_ORIGINS=${DJANGO_CSRF_TRUSTED_ORIGINS}
+      - TIME_ZONE=${TZ}
     command: celery -A digitaldns beat -l INFO --scheduler django_celery_beat.schedulers:DatabaseScheduler
     volumes:
       - ${DATA_DIR}/logs/scheduler:/var/log/digitaldns
@@ -214,7 +232,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
       - ${DATA_DIR}/postgres:/var/lib/postgresql/data
-      - ${APP_DIR}/init.sql:/docker-entrypoint-initdb.d:ro
+      - ${INSTALL_DIR}/init.sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
