@@ -443,7 +443,7 @@ download_project_files() {
 # ------------------------------------------------------------------
 generate_random_string() {
     local length="${1:-32}"
-    openssl rand -base64 "$length" | tr -d '\n' | head -c "$length"
+    openssl rand -hex "$length" | cut -c1-$length
 }
 
 configure_environment() {
