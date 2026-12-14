@@ -21,5 +21,6 @@ backend/
 frontend/
 dns/
 scripts/
+nginx/
 
 docker-compose.override.yml
