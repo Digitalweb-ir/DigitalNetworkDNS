@@ -4,43 +4,30 @@
 
 services:
   # ============================================================
-  # TRAEFIK - Reverse Proxy with Let's Encrypt
+  # NGINX - Reverse Proxy with Let's Encrypt
   # ============================================================
-  traefik:
-    image: traefik:v3.0
-    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-traefik
+  nginx:
+    image: ${NGINX_IMAGE:-erfan1010/digitaldns-nginx:latest}
+    container_name: ${COMPOSE_PROJECT_NAME:-digitaldns}-nginx
     restart: unless-stopped
     networks:
       - frontend
+      - backend
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ${DATA_DIR}/traefik:/etc/traefik
-      - ${DATA_DIR}/certs:/certs
-    command:
-      - "--api.dashboard=false"
-      - "--api.insecure=false"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--providers.docker.network=frontend"
-      - "--entrypoints.web.address=:80"
-      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
-      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
-      - "--entrypoints.websecure.address=:443"
-      - "--certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}"
-      - "--certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json"
-      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
-      - "--certificatesresolvers.letsencrypt.acme.caserver=https://acme-v02.api.letsencrypt.org/directory"
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.traefik-dashboard.rule=Host(`traefik.${APP_DOMAIN}`)"
-      - "traefik.http.routers.traefik-dashboard.service=api@internal"
-      - "traefik.http.routers.traefik-dashboard.middlewares=traefik-auth"
-      - "traefik.http.middlewares.traefik-auth.basicauth.users=${TRAEFIK_AUTH}"
+      - ${DATA_DIR}/certs:/etc/letsencrypt
+      - ${DATA_DIR}/nginx/www:/var/www/certbot
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN}
+      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL}
     healthcheck:
-      disable: true
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     logging:
       driver: "json-file"
       options:
@@ -59,14 +46,8 @@ services:
     environment:
       - NODE_ENV=production
       - NEXT_PUBLIC_APP_NAME=${NEXT_PUBLIC_APP_NAME:-DigitalDNS}
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-https://${APP_DOMAIN}/api/v1}
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
       - NEXT_PUBLIC_ONBOARDING_ENABLED=${NEXT_PUBLIC_ONBOARDING_ENABLED:-true}
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.frontend.rule=Host(`${APP_DOMAIN}`)"
-      - "traefik.http.routers.frontend.entrypoints=websecure"
-      - "traefik.http.routers.frontend.tls.certresolver=letsencrypt"
-      - "traefik.http.services.frontend.loadbalancer.server.port=3000"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
       interval: 30s
@@ -122,12 +103,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.backend.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api`)"
-      - "traefik.http.routers.backend.entrypoints=websecure"
-      - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
-      - "traefik.http.services.backend.loadbalancer.server.port=8000"
 
   # ============================================================
   # CELERY WORKER - Async Task Processing

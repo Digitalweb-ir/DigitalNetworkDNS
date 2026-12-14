@@ -327,6 +327,34 @@ check_docker_compose() {
 }
 
 # ------------------------------------------------------------------
+# SYSTEM CONFIGURATION FUNCTIONS
+# ------------------------------------------------------------------
+disable_systemd_resolved() {
+    print_header "Disabling systemd-resolved (to free port 53 for DNS)"
+
+    if systemctl is-active --quiet systemd-resolved; then
+        print_step "Stopping and disabling systemd-resolved..."
+        systemctl stop systemd-resolved
+        systemctl disable systemd-resolved
+
+        # Remove the symlink and restore /etc/resolv.conf
+        if [[ -L /etc/resolv.conf ]]; then
+            rm -f /etc/resolv.conf
+        fi
+
+        # Create a basic resolv.conf with public DNS servers
+        cat > /etc/resolv.conf << 'EOF'
+nameserver 8.8.8.8
+nameserver 1.1.1.1
+EOF
+
+        print_success "systemd-resolved disabled and resolv.conf updated"
+    else
+        print_info "systemd-resolved is already inactive"
+    fi
+}
+
+# ------------------------------------------------------------------
 # FILE & DIRECTORY FUNCTIONS
 # ------------------------------------------------------------------
 create_directories() {
@@ -547,6 +575,9 @@ run_install() {
 
     # Install required packages
     install_required_packages
+
+    # Disable systemd-resolved to free port 53 for DNS
+    disable_systemd_resolved
 
     # Check/Install Docker
     if ! check_docker; then
