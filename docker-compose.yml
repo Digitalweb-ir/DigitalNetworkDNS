@@ -86,6 +86,7 @@ services:
       - ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS}
       - CSRF_TRUSTED_ORIGINS=${DJANGO_CSRF_TRUSTED_ORIGINS}
       - TIME_ZONE=${TZ}
+      - STATIC_URL=${STATIC_URL:-/static/}
       - RUN_DJANGO_INIT=true
       - STATIC_ROOT=/app/static
     command: gunicorn digitaldns.wsgi:application --bind 0.0.0.0:8000 --workers 4 --threads 2 --timeout 60 --access-logfile - --error-logfile -
