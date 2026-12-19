@@ -132,7 +132,11 @@ services:
       - ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS}
       - CSRF_TRUSTED_ORIGINS=${DJANGO_CSRF_TRUSTED_ORIGINS}
       - TIME_ZONE=${TZ}
+      - DNS_SHARED_GROUP_ID=${DNS_SHARED_GROUP_ID:-953}
+      - DNS_ALLOW_FROM_FILE=/var/lib/digitaldns/dns/allow-from.txt
     command: celery -A digitaldns worker -l INFO --concurrency=4 -Q default,acl,dns
+    group_add:
+      - "${DNS_SHARED_GROUP_ID:-953}"
     volumes:
       - ${DATA_DIR}/logs/worker:/var/log/digitaldns
       - ${DATA_DIR}/dns:/var/lib/digitaldns/dns:rw
@@ -260,8 +264,10 @@ services:
       - .env
     environment:
       - PDNS_RECURSOR_CONFIG_DIR=/etc/powerdns
+      - DNS_ALLOW_FROM_FILE=/var/lib/digitaldns/dns/allow-from.txt
+      - DNS_SHARED_GROUP_ID=${DNS_SHARED_GROUP_ID:-953}
     volumes:
-      - ${DATA_DIR}/dns:/var/lib/digitaldns/dns
+      - ${DATA_DIR}/dns:/var/lib/digitaldns/dns:rw
     ports:
       - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/udp"
       - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/tcp"
