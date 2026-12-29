@@ -9,7 +9,8 @@ DigitalDNS provides private recursive DNS resolution for authenticated subscribe
 - **Scheduler**: Celery beat for periodic tasks (private network)
 - **PostgreSQL**: Authoritative data store (private network)
 - **Redis**: Cache and Celery broker (private network)
-- **PowerDNS Recursor**: Recursive DNS resolver (public UDP/TCP 53, private control/metrics)
+- **dnsdist**: Public DNS edge (UDP/TCP 53, DoT/DoQ 853, optional SNI-routed DoH)
+- **PowerDNS Recursor**: Internal-only recursive DNS resolver (no published host ports)
 
 ## Trust Boundaries
 

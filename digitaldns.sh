@@ -27,6 +27,10 @@ readonly REQUIRED_PACKAGES=("curl" "wget" "jq")
 # Required environment variables to prompt during installation
 # Format: "VAR_NAME|Description|Default_Value|Validation_Regex" (using | as delimiter to avoid conflicts with URLs/regex)
 readonly REQUIRED_ENV_VARS=(
+    "DNS_PUBLIC_HOSTNAME|Public encrypted DNS hostname (e.g., dns.example.com)|dns.${APP_DOMAIN:-example.com}|^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}$"
+    "DNS_ENABLE_DOT|Enable DNS over TLS (requires DNS certificate)|false|^(true|false)$"
+    "DNS_ENABLE_DOH|Enable DNS over HTTPS (requires SNI/certificate integration)|false|^(true|false)$"
+    "DNS_ENABLE_DOQ|Enable DNS over QUIC (requires DNS certificate)|false|^(true|false)$"
     "APP_DOMAIN|Domain name for DigitalDNS (e.g., dns.example.com)||^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$"
     "SMS_PROVIDER|SMS provider (console/melipayamak)|console|^(console|melipayamak)$"
     "DNS_WEBSERVER_PASSWORD|Password for PowerDNS Recursor webserver/API||^.{16,}$"
@@ -38,7 +42,7 @@ readonly REQUIRED_ENV_VARS=(
 readonly COMPOSE_PROJECT_NAME="digitaldns"
 
 # Data subdirectories
-readonly DATA_SUBDIRS=("dns" "postgres" "redis" "logs" "certs" "backups")
+readonly DATA_SUBDIRS=("dns-dist/acl" "dns-dist/control" "postgres" "redis" "logs" "certs" "backups")
 
 # ------------------------------------------------------------------
 # COLOR & OUTPUT FUNCTIONS
@@ -374,15 +378,34 @@ create_directories() {
     mkdir -p "$DATA_DIR/logs/backend"
     mkdir -p "$DATA_DIR/logs/worker"
     mkdir -p "$DATA_DIR/logs/scheduler"
-    mkdir -p "$DATA_DIR/logs/nginx"  # For future reverse proxy
+    mkdir -p "$DATA_DIR/logs/nginx"  # Nginx access and error logs
+    mkdir -p "$DATA_DIR/secrets"
+    chmod 0700 "$DATA_DIR/secrets"
+    if [[ ! -s "$DATA_DIR/secrets/dnsdist-console.key" ]]; then
+        umask 077
+        openssl rand -base64 32 > "$DATA_DIR/secrets/dnsdist-console.key"
+    fi
+    chmod 0700 "$DATA_DIR/secrets"
+    chown root:root "$DATA_DIR/secrets"
+    chmod 0440 "$DATA_DIR/secrets/dnsdist-console.key"
+    chown root:"${DNSDIST_SHARED_GROUP_ID:-953}" "$DATA_DIR/secrets/dnsdist-console.key"
 
-    print_success "Created $DATA_DIR with subdirectories: ${DATA_SUBDIRS[*]}"
+    print_success "Created $DATA_DIR with subdirectories: ${DATA_SUBDIRS[*]} plus secrets"
     print_success "Created log subdirectories: backend, worker, scheduler, nginx"
 
-    # Set proper permissions
+    # ACL/control are shared only by worker and dnsdist through the dnsdist group.
+    local dnsdist_gid="${DNSDIST_SHARED_GROUP_ID:-953}"
+    local acl_file="$DATA_DIR/dns-dist/acl/allow-from.txt"
+    if [[ ! -f "$acl_file" ]]; then
+        printf '# DigitalDNS generated subscriber ACL; empty means deny all.\n' > "$acl_file"
+    fi
+    chown -R root:"$dnsdist_gid" "$DATA_DIR/dns-dist" 2>/dev/null || true
+    chmod 2770 "$DATA_DIR/dns-dist/acl" "$DATA_DIR/dns-dist/control"
+    chmod 0660 "$acl_file"
+
+    # Other persistent data ownership.
     chown -R 999:999 "$DATA_DIR/postgres" 2>/dev/null || true
     chown -R 999:999 "$DATA_DIR/redis" 2>/dev/null || true
-    chown -R 1000:1000 "$DATA_DIR/dns" 2>/dev/null || true
     chown -R 1000:1000 "$DATA_DIR/logs" 2>/dev/null || true
 }
 
@@ -466,9 +489,6 @@ configure_environment() {
     # Update INSTALL_DIR and DATA_DIR
     sed -i "s|^INSTALL_DIR=.*|INSTALL_DIR=$INSTALL_DIR|" "$env_file"
     sed -i "s|^DATA_DIR=.*|DATA_DIR=$DATA_DIR|" "$env_file"
-
-    # Update DNS_ALLOW_FROM_FILE path
-    sed -i "s|^DNS_ALLOW_FROM_FILE=.*|DNS_ALLOW_FROM_FILE=$DATA_DIR/dns/allow-from.txt|" "$env_file"
 
     # Prompt for required variables
     print_info "Please provide the following configuration values:"

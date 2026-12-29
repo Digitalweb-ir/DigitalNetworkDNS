@@ -2,7 +2,7 @@
 
 ## Runtime layout
 
-Compose runs separate `frontend`, `backend` API, Celery worker, Celery beat/scheduler, PostgreSQL, Redis, and PowerDNS Recursor services. Only the web entrypoint and DNS listener are published. PostgreSQL, Redis, worker, scheduler, Recursor control, and metrics stay on private Compose networks. Production should place multiple Recursor nodes behind suitable UDP/TCP load balancing and reconcile the same desired ACL state to each node.
+Compose runs separate `frontend`, `backend` API, Celery worker, Celery beat/scheduler, PostgreSQL, Redis, dnsdist public DNS edge, and PowerDNS Recursor internal resolver services. Nginx owns web 80/443; dnsdist owns public Do53 UDP/TCP 53 and direct DoT/DoQ 853. DoH uses the `dns.digitaldns.net` SNI route through Nginx only when the production certificate/edge binding is configured. Recursor has no published host ports and accepts only the internal dnsdist network. PostgreSQL, Redis, worker, scheduler, Recursor control/metrics, and dnsdist console/metrics stay private. Production should place multiple dnsdist/Recursor nodes behind suitable external UDP/TCP load balancing and reconcile the same desired ACL state to each edge.
 
 ## Source of truth and event flow
 
@@ -24,4 +24,4 @@ REST API version prefix `/api/v1`. Generate OpenAPI from serializers and view sc
 
 ## Deployment source repositories
 
-Initial deployment may build all images from this monorepo. If frontend/backend are later published as separate repositories, deploy configuration should accept pinned image references or Git repository URLs and immutable ref/commit values. Never deploy `latest` in production. Document required build credentials and supply-chain controls.
+Production Compose pulls prebuilt images from the configured registry; DNS image sources live in the ignored root folders `dns-recursor/` and `dns-dist/` and are built/pushed separately. Local-only build overrides are separate from production Compose. Use immutable image references for production and document required build credentials and supply-chain controls.

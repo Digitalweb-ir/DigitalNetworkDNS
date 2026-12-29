@@ -166,8 +166,19 @@ This document records key technical decisions made during implementation, with r
 
 ## 4. DNS Resolver Decisions
 
-### 4.1 PowerDNS Recursor 5.1
-**Decision**: Use PowerDNS Recursor (pdns-recursor) as the recursive resolver.
+### 4.1 dnsdist 2.1.4 + PowerDNS Recursor 5.4.9
+**Decision**: Use dnsdist as the public DNS edge and PowerDNS Recursor as an internal-only recursive resolver.
+
+**Verified images (2026-12-29)**:
+- `powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23`
+- `powerdns/pdns-recursor-54:5.4.9@sha256:6c79f7d1677454b68add3d12ba8d5dfe5005c474010632f2d392eb9bfaf9f34e`
+
+**Rationale**:
+- dnsdist owns client ACLs and public protocol listeners (Do53, DoT, DoH, DoQ).
+- Recursor owns recursive resolution, DNSSEC, native record/packet caches and upstream TTL semantics.
+- Recursor is not directly reachable from the host or Internet.
+- dnsdist's runtime `setACLFromFile()` reloads ACLs without restarting either DNS process.
+
 
 **Rationale**:
 - Mature, high-performance recursive resolver
@@ -183,8 +194,8 @@ This document records key technical decisions made during implementation, with r
 - CoreDNS: More complex, designed for service mesh
 - BIND: Overkill, authoritative-focused
 
-### 4.2 Default-Deny ACL with File-Based Updates
-**Decision**: `allow-from-file` pointing to atomically-updated file.
+### 4.2 Default-Deny dnsdist ACL with File-Based Updates
+**Decision**: dnsdist `setACLFromFile()` reads an atomically-updated subscriber CIDR file; Recursor has only a static internal network ACL.
 
 **Rationale**:
 - Fail-closed: Recursor starts with empty/no ACL file → denies all

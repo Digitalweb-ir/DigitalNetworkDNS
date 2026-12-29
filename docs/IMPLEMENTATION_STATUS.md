@@ -70,11 +70,16 @@
 │   ├── public/                   # Static assets + runtime-config.js
 │   ├── entrypoint.sh             # Runtime config injection
 │   └── src/                      # Next.js 14 App Router
-└── dns/
-    ├── Dockerfile                # Production multi-platform
-    ├── Dockerfile.dev            # Development
-    ├── recursor.conf.template    # PowerDNS config
-    └── entrypoint.sh             # ACL validation & reload
+├── dns-recursor/                 # Separate Recursor image source (ignored by Git)
+│   ├── Dockerfile
+│   ├── Dockerfile.dev
+│   ├── recursor.conf.template
+│   └── entrypoints and watcher
+└── dns-dist/                     # Separate dnsdist image source (ignored by Git)
+    ├── Dockerfile
+    ├── Dockerfile.dev
+    ├── dnsdist.conf.template
+    └── entrypoint and ACL watcher
 ```
 
 ## Multi-service subscription foundation (in progress)
@@ -84,6 +89,14 @@ Implemented in the current working tree: one user may own multiple named subscri
 Checks actually run: backend `python manage.py test digitaldns.tests digitaldns.apps.dns.test_acl_pipeline --settings=digitaldns.settings.test` (16 passed), `python manage.py check --settings=digitaldns.settings.test` (passed), and `python manage.py makemigrations subscriptions dns --check --dry-run` (no changes); frontend `npm run api:sync`, `npm run type-check`, and `npm run build` (passed). OpenAPI was regenerated after API changes. `npm run lint` was attempted but stops on the existing interactive ESLint configuration prompt; no config was generated. Backend tests used temporary `APP_DIR=/tmp/digitaldns-dev-app-a7c4`, `APP_DATA=/tmp/digitaldns-dev-app-data-a7c4`, `DATA_DIR=/tmp/digitaldns-dev-data-a7c4`. No production service/volume was started or changed. A full migration command also completed against an isolated SQLite file under `/tmp`.
 
 Remaining before production: inspect the production `django_migrations` rows and table/index state after its failed startup; take a fresh backup and rehearse the non-atomic FK/backfill/index migrations on a production DB copy; run ACL reconciliation in staging; and choose/implement actual payment adapters. Trusted-proxy extraction now shares one CIDR-aware helper across dashboard, IP registration, middleware, and auth; with `TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12`, a peer such as `172.19.0.4` is trusted. It has tests for XFF, X-Real-IP fallback, trusted chains, and spoof rejection. Production should still confirm the actual Compose subnet and send `X-Forwarded-For`/`X-Real-IP` from Nginx.
+
+## dnsdist edge migration (in progress, not production-ready)
+
+Implemented draft topology/configuration: pinned official Recursor 5.4.9 and dnsdist 2.1.4 base images/digests, separate local image sources in ignored `dns-recursor/` and `dns-dist/` folders, internal-only Recursor YAML, Compose networks/ports with no Recursor host ports, durable dnsdist ACL request/result path, Nginx SNI/PROXYv2 draft for `dns.digitaldns.net`, installer key generation, and migration plan in `docs/DNSDIST_MIGRATION_PLAN.md`. Production Compose pulls `DNS_RECURSOR_IMAGE` and `DNSDIST_IMAGE`; build contexts exist only in the local development override.
+
+The isolated runtime test reached a healthy Recursor (Uid/Gid 953, internal port 5300) and dnsdist (downstream healthy, empty/default-deny ACL initially, durable `setACLFromFile` reload acknowledged without container restart). The DNS query from the host was denied as expected because its source was not in the subscriber ACL. A real dnsdist encrypted-listener config (DoT/DoH/DoQ enabled with a temporary certificate) also passed `--check-config`. Nginx stream SNI/PROXYv2 syntax passed `nginx -t` with a temporary certificate. These are config/runtime smoke tests, not full public protocol acceptance.
+
+Commands actually run: official image pulls, binary version/feature checks, dnsdist `--check-config` with empty ACL (passed), Recursor 5.4.9 `--config=check` with internal YAML (passed), custom image builds for both (passed), Nginx `nginx -t` with temporary certificate (passed), `docker compose config` and static topology assertion (passed), isolated Recursor+dnsdist runtime with downstream health and durable dnsdist ACL reload acknowledgement without restart (passed). Full Compose runtime with backend/Postgres/Redis and public DNS protocol tests have not been run; certificate permissions/renewal, SNI DoH end-to-end, DoT, DoQ, malformed rollback, DNSSEC, IPv6, expiry, and production firewall have not been verified. Do not declare production ready.
 
 ## Phase 6: End-to-End Verification - COMPLETED ✅
 
@@ -106,7 +119,8 @@ cd backend && docker build --target production -t digitaldns-backend:test .
 cd frontend && docker build -t digitaldns-frontend:test .
 
 # DNS build
-cd dns && docker buildx build --platform linux/amd64,linux/arm64 -t digitaldns-dns:test .
+cd dns-recursor && docker buildx build --platform linux/amd64,linux/arm64 -t erfan1010/digitaldns-dns-recursor:latest .
+cd dns-dist && docker buildx build --platform linux/amd64,linux/arm64 -t erfan1010/digitaldns-dns-dist:latest .
 
 # Docker Compose validation
 docker compose config

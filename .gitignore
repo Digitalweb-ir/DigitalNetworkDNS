@@ -19,7 +19,8 @@ staticfiles/
 
 backend/
 frontend/
-dns/
+dns-recursor/
+dns-dist/
 scripts/
 nginx/
 
