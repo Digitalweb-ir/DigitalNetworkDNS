@@ -77,6 +77,14 @@
     └── entrypoint.sh             # ACL validation & reload
 ```
 
+## Multi-service subscription foundation (in progress)
+
+Implemented in the current working tree: one user may own multiple named subscriptions; each registered IP belongs to one subscription; existing IPs are backfilled to that user's legacy subscription, while orphan IP rows remain but cannot enter resolver ACL. Added configurable one-time gift claim (`GIFT_SUBSCRIPTION_HOURS`, default 24), scoped dashboard/IP APIs, and a fail-closed multi-gateway adapter registry. Frontend dashboard now has service selector/drawer and scoped IP controls; subscription screen shows gift claim and gateway selection UI.
+
+Checks actually run: backend `python manage.py test digitaldns.tests digitaldns.apps.dns.test_acl_pipeline --settings=digitaldns.settings.test` (16 passed), `python manage.py check --settings=digitaldns.settings.test` (passed), and `python manage.py makemigrations subscriptions dns --check --dry-run` (no changes); frontend `npm run api:sync`, `npm run type-check`, and `npm run build` (passed). OpenAPI was regenerated after API changes. `npm run lint` was attempted but stops on the existing interactive ESLint configuration prompt; no config was generated. Backend tests used temporary `APP_DIR=/tmp/digitaldns-dev-app-a7c4`, `APP_DATA=/tmp/digitaldns-dev-app-data-a7c4`, `DATA_DIR=/tmp/digitaldns-dev-data-a7c4`. No production service/volume was started or changed. A full migration command also completed against an isolated SQLite file under `/tmp`.
+
+Remaining before production: inspect the production `django_migrations` rows and table/index state after its failed startup; take a fresh backup and rehearse the non-atomic FK/backfill/index migrations on a production DB copy; run ACL reconciliation in staging; and choose/implement actual payment adapters. Trusted-proxy extraction now shares one CIDR-aware helper across dashboard, IP registration, middleware, and auth; with `TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12`, a peer such as `172.19.0.4` is trusted. It has tests for XFF, X-Real-IP fallback, trusted chains, and spoof rejection. Production should still confirm the actual Compose subnet and send `X-Forwarded-For`/`X-Real-IP` from Nginx.
+
 ## Phase 6: End-to-End Verification - COMPLETED ✅
 
 ### Build Verification Results

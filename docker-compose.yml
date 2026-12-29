@@ -271,6 +271,7 @@ services:
     ports:
       - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/udp"
       - "${DNS_PUBLIC_PORT}:${DNS_CONTAINER_PORT}/tcp"
+      - "${DNS_METRICS_PORT}:${DNS_METRICS_PORT}"
     # Control socket and metrics on private network only
     # No ports published for control/metrics - accessed via docker exec or private network
     healthcheck:
