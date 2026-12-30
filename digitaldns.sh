@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
+set -o pipefail
 # ============================================================
 # DigitalDNS Installer & Manager
-# Version: 1.0.0
+# Version: 1.1.0
 # Description: Complete installation and management CLI for DigitalDNS
 # ============================================================
 
@@ -12,34 +13,35 @@
 readonly REPO_URL="https://github.com/Digitalweb-ir/DigitalNetworkDNS"
 readonly REPO_BRANCH="main"
 readonly REPO_RAW_BASE="https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/${REPO_BRANCH}/"
+readonly ESSL_INSTALL_URL="https://raw.githubusercontent.com/erfjab/ESSL/master/essl.sh"
 
-# Docker installation script URL (from custom repo)
+# Docker installation script URL (from the configured repository; keep unchanged per deployment policy).
 readonly DOCKER_INSTALL_SCRIPT_URL="https://github.com/erfanask-dev/docker-script/raw/main/get-docker.sh"
 
 # Installation paths
-readonly INSTALL_DIR="/opt/digitaldns"
-readonly DATA_DIR="/var/lib/digitaldns"
+INSTALL_DIR="${INSTALL_DIR:-/opt/digitaldns}"
+DATA_DIR="${DATA_DIR:-/var/lib/digitaldns}"
 readonly BINARY_PATH="/usr/local/bin/digitaldns"
 
 # Required packages for the installer
-readonly REQUIRED_PACKAGES=("curl" "wget" "jq")
+readonly REQUIRED_PACKAGES=("curl" "wget" "jq" "openssl" "gzip" "iproute2" "python3" "ca-certificates")
 
 # Required environment variables to prompt during installation
-# Format: "VAR_NAME|Description|Default_Value|Validation_Regex" (using | as delimiter to avoid conflicts with URLs/regex)
+# Format: "VAR_NAME|Description|Default_Value|Validation_Regex".
 readonly REQUIRED_ENV_VARS=(
-    "DNS_PUBLIC_HOSTNAME|Public encrypted DNS hostname (e.g., dns.example.com)|dns.${APP_DOMAIN:-example.com}|^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}$"
-    "DNS_ENABLE_DOT|Enable DNS over TLS (requires DNS certificate)|false|^(true|false)$"
-    "DNS_ENABLE_DOH|Enable DNS over HTTPS (requires SNI/certificate integration)|false|^(true|false)$"
-    "DNS_ENABLE_DOQ|Enable DNS over QUIC (requires DNS certificate)|false|^(true|false)$"
-    "APP_DOMAIN|Domain name for DigitalDNS (e.g., dns.example.com)||^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$"
+    "APP_DOMAIN|Web/API hostname (e.g., example.com)||^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}$"
+    "DNS_PUBLIC_HOSTNAME|DNS hostname for DoT/DoH/DoQ (e.g., dns.example.com)||^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}$"
+    "ESSL_EMAIL|Email used for ESSL certificate provisioning||^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$"
+    "DNS_ENABLE_DOT|Enable DNS over TLS (requires certificate)|false|^(true|false)$"
+    "DNS_ENABLE_DOH|Enable DNS over HTTPS via Nginx SNI (requires certificate)|false|^(true|false)$"
+    "DNS_ENABLE_DOQ|Enable DNS over QUIC (requires certificate)|false|^(true|false)$"
     "SMS_PROVIDER|SMS provider (console/melipayamak)|console|^(console|melipayamak)$"
-    "DNS_WEBSERVER_PASSWORD|Password for PowerDNS Recursor webserver/API||^.{16,}$"
     "DJANGO_SECRET_KEY|Django secret key (leave empty to auto-generate)||^(.{50,})?$"
     "POSTGRES_PASSWORD|PostgreSQL password (leave empty to auto-generate)||^(.{16,})?$"
 )
 
 # Docker Compose project name
-readonly COMPOSE_PROJECT_NAME="digitaldns"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-digitaldns}"
 
 # Data subdirectories
 readonly DATA_SUBDIRS=("dns-dist/acl" "dns-dist/control" "postgres" "redis" "logs" "certs" "backups")
@@ -185,7 +187,7 @@ detect_package_manager() {
             PKG_MANAGER="apt"
             PKG_INSTALL="apt-get install -y"
             PKG_UPDATE="apt-get update"
-            PKG_CHECK="dpkg -l"
+            PKG_CHECK="dpkg-query -W -f=\${Status}"
             ;;
         centos|rhel|rocky|almalinux|fedora)
             if command -v dnf &>/dev/null; then
@@ -299,27 +301,39 @@ install_docker() {
         return 0
     fi
 
-    print_info "Installing Docker using custom script from $DOCKER_INSTALL_SCRIPT_URL"
-
-    # Download and run the custom Docker installation script directly via bash
-    local docker_script_url="$DOCKER_INSTALL_SCRIPT_URL"
-
-    print_step "Downloading and running Docker installation script..."
-    if curl -fsSL "$docker_script_url" | bash; then
-        print_success "Docker installed successfully"
-
-        # Start and enable Docker service
-        systemctl enable docker &>/dev/null
-        systemctl start docker &>/dev/null
-
-        # Verify installation
-        if check_docker; then
-            return 0
+    local install_status=1
+    if [[ -n "${DOCKER_MIRROR_INSTALL_COMMAND:-}" ]]; then
+        print_info "Running the configured Docker mirror install command."
+        if bash -lc "$DOCKER_MIRROR_INSTALL_COMMAND"; then
+            install_status=0
         fi
+    else
+        print_info "Using the configured Docker installer repository: $DOCKER_INSTALL_SCRIPT_URL"
+        local docker_script
+        docker_script=$(mktemp /tmp/digitaldns-docker-install.XXXXXX)
+        if download_file "$DOCKER_INSTALL_SCRIPT_URL" "$docker_script" "Docker install script"; then
+            if bash -n "$docker_script" && bash "$docker_script"; then
+                install_status=0
+            fi
+        fi
+        rm -f "$docker_script"
     fi
 
-    print_error "Failed to install Docker"
-    exit 1
+    if [[ $install_status -ne 0 ]]; then
+        print_error "Docker installation failed. No project services were started."
+        return 1
+    fi
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl enable --now docker >/dev/null 2>&1 || true
+    fi
+
+    if check_docker; then
+        return 0
+    fi
+
+    print_error "Docker was installed but the daemon is not ready. Start Docker and retry."
+    return 1
 }
 
 check_docker_compose() {
@@ -334,9 +348,20 @@ check_docker_compose() {
 # SYSTEM CONFIGURATION FUNCTIONS
 # ------------------------------------------------------------------
 disable_systemd_resolved() {
-    print_header "Disabling systemd-resolved (to free port 53 for DNS)"
+    print_header "Checking port 53 ownership"
+    print_warn "systemd-resolved is not modified automatically; disabling it can break host DNS."
+
+    if ! command -v systemctl >/dev/null 2>&1; then
+        print_info "systemctl is unavailable; skipping systemd-resolved check."
+        return 0
+    fi
 
     if systemctl is-active --quiet systemd-resolved; then
+        print_warn "systemd-resolved is listening on the host. Docker may fail to publish DNS port 53."
+        if ! prompt_yes_no "Stop systemd-resolved now? This changes host DNS resolution." "N"; then
+            print_error "Port 53 conflict was not resolved. Stop systemd-resolved manually and rerun installation."
+            exit 1
+        fi
         print_step "Stopping and disabling systemd-resolved..."
         systemctl stop systemd-resolved
         systemctl disable systemd-resolved
@@ -440,9 +465,9 @@ download_project_files() {
 
     # Use | as delimiter to avoid conflicts with https:// URLs
     local files=(
-        "docker-compose.yml|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/docker-compose.yml|Docker Compose file"
-        ".env.example|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/.env.example|Environment example file"
-        "init.sql|https://raw.githubusercontent.com/Digitalweb-ir/DigitalNetworkDNS/main/init.sql|PostgreSQL init script"
+        "docker-compose.yml|${REPO_RAW_BASE}docker-compose.yml|Docker Compose file"
+        ".env.example|${REPO_RAW_BASE}.env.example|Environment example file"
+        "init.sql|${REPO_RAW_BASE}init.sql|PostgreSQL init script"
     )
 
     for entry in "${files[@]}"; do
@@ -469,6 +494,66 @@ generate_random_string() {
     openssl rand -hex "$length" | cut -c1-$length
 }
 
+configure_essl_and_certificates() {
+    print_header "Installing ESSL and Provisioning Certificates"
+
+    local essl_script="/tmp/digitaldns-essl.sh"
+    print_step "Downloading ESSL from the official repository..."
+    download_file "$ESSL_INSTALL_URL" "$essl_script" "ESSL certificate helper" || exit 1
+    chmod 0755 "$essl_script"
+
+    if ! bash -n "$essl_script"; then
+        print_error "Downloaded ESSL script failed shell syntax validation"
+        rm -f "$essl_script"
+        exit 1
+    fi
+
+    print_step "Installing ESSL command..."
+    if ! bash "$essl_script" --install; then
+        print_error "ESSL installation failed"
+        rm -f "$essl_script"
+        exit 1
+    fi
+    rm -f "$essl_script"
+
+    if ! command -v essl >/dev/null 2>&1; then
+        print_error "ESSL command is not available after installation"
+        exit 1
+    fi
+
+    local app_domain dns_hostname essl_email cert_root
+    app_domain=$(grep '^APP_DOMAIN=' "$INSTALL_DIR/.env" | cut -d'=' -f2-)
+    dns_hostname=$(grep '^DNS_PUBLIC_HOSTNAME=' "$INSTALL_DIR/.env" | cut -d'=' -f2-)
+    essl_email=$(grep '^ESSL_EMAIL=' "$INSTALL_DIR/.env" | cut -d'=' -f2-)
+    cert_root="$DATA_DIR/certs"
+
+    [[ -n "$app_domain" && -n "$dns_hostname" && -n "$essl_email" ]] || {
+        print_error "APP_DOMAIN, DNS_PUBLIC_HOSTNAME and ESSL_EMAIL are required before certificates can be issued"
+        exit 1
+    }
+
+    local domains=("$app_domain")
+    [[ "$dns_hostname" != "$app_domain" ]] && domains+=("$dns_hostname")
+
+    local domain
+    for domain in "${domains[@]}"; do
+        print_step "Obtaining certificate for $domain into $cert_root/$domain..."
+        if ! essl "$essl_email" "$domain" "$cert_root"; then
+            print_error "ESSL failed for $domain"
+            exit 1
+        fi
+        if [[ ! -r "$cert_root/$domain/fullchain.pem" || ! -r "$cert_root/$domain/privkey.pem" ]]; then
+            print_error "ESSL did not create both certificate files for $domain"
+            exit 1
+        fi
+        chmod 0755 "$cert_root/$domain"
+        chmod 0644 "$cert_root/$domain/fullchain.pem"
+        chown root:"${DNSDIST_SHARED_GROUP_ID:-953}" "$cert_root/$domain/privkey.pem" 2>/dev/null || true
+        chmod 0640 "$cert_root/$domain/privkey.pem"
+        print_success "Certificate ready: $cert_root/$domain"
+    done
+}
+
 configure_environment() {
     print_header "Configuring Environment"
 
@@ -480,7 +565,15 @@ configure_environment() {
         exit 1
     fi
 
-    # Copy example to .env
+    # Never overwrite an existing production .env without explicit confirmation.
+    if [[ -f "$env_file" ]]; then
+        print_warn "Existing configuration found: $env_file"
+        if ! prompt_yes_no "Overwrite this configuration? Existing secrets will be preserved only if you cancel." "N"; then
+            print_info "Keeping existing configuration."
+            return 0
+        fi
+        cp "$env_file" "$env_file.bak.$(date +%Y%m%d_%H%M%S)"
+    fi
     cp "$example_file" "$env_file"
 
     # Update COMPOSE_PROJECT_NAME
@@ -507,13 +600,6 @@ configure_environment() {
             # Auto-generate if empty
             if [[ -z "$current_value" || "$current_value" == "replace-with-a-long-random-secret" || "$current_value" == "change-me" ]]; then
                 value=$(generate_random_string 64)
-                print_info "Auto-generated $var_name"
-            else
-                value="$current_value"
-            fi
-        elif [[ "$var_name" == "DNS_WEBSERVER_PASSWORD" ]]; then
-            if [[ -z "$current_value" ]]; then
-                value=$(generate_random_string 32)
                 print_info "Auto-generated $var_name"
             else
                 value="$current_value"
@@ -596,13 +682,13 @@ run_install() {
     # Install required packages
     install_required_packages
 
-    # Disable systemd-resolved to free port 53 for DNS
+    # Check host DNS ownership before publishing port 53.
     disable_systemd_resolved
 
     # Check/Install Docker
     if ! check_docker; then
         print_warn "Docker not found. Installing..."
-        install_docker
+        install_docker || exit 1
     fi
 
     # Check Docker Compose
@@ -619,6 +705,21 @@ run_install() {
 
     # Configure environment
     configure_environment
+
+    # Install ESSL and create certificates for APP_DOMAIN and DNS_PUBLIC_HOSTNAME
+    configure_essl_and_certificates
+
+    # Validate the rendered production Compose bundle before starting anything.
+    if ! run_compose config --quiet; then
+        print_error "Rendered Docker Compose configuration is invalid; services were not started."
+        exit 1
+    fi
+
+    # Validate the rendered production Compose bundle before starting anything.
+    if ! run_compose config --quiet; then
+        print_error "Rendered Docker Compose configuration is invalid; services were not started."
+        exit 1
+    fi
 
     # Install management script
     install_script
@@ -663,9 +764,43 @@ run_compose() {
     docker compose -f "$compose_file" "$@"
 }
 
+wait_for_services() {
+    local timeout="${1:-180}"
+    local deadline=$((SECONDS + timeout))
+    local output line service state health all_ready
+    local required=(nginx frontend backend worker scheduler postgres redis dns-recursor dnsdist)
+
+    print_step "Waiting for service health (timeout: ${timeout}s)..."
+    while (( SECONDS < deadline )); do
+        output=$(run_compose ps --format '{{.Service}}|{{.State}}|{{.Health}}' 2>/dev/null || true)
+        all_ready=true
+        for service in "${required[@]}"; do
+            line=$(printf '%s\n' "$output" | grep "^${service}|" | head -n 1 || true)
+            if [[ -z "$line" ]]; then
+                all_ready=false
+                continue
+            fi
+            IFS='|' read -r _ state health <<< "$line"
+            if [[ "$state" != "running" || "$health" != "healthy" ]]; then
+                all_ready=false
+            fi
+        done
+        if [[ "$all_ready" == true ]]; then
+            print_success "All services are healthy"
+            return 0
+        fi
+        sleep 3
+    done
+
+    print_error "Timed out waiting for all services to become healthy"
+    run_compose ps || true
+    return 1
+}
+
 cmd_up() {
     print_header "Starting DigitalDNS Services"
-    run_compose up -d
+    run_compose up -d --remove-orphans
+    wait_for_services 180
     print_success "Services started"
 }
 
@@ -728,8 +863,9 @@ cmd_pull() {
 
 cmd_build() {
     print_header "Building Images from Source"
-    run_compose build --no-cache
-    print_success "Images built"
+    print_error "Production Compose uses prebuilt registry images and has no build contexts."
+    print_info "Build and push each service image from its own source directory, then run: digitaldns pull"
+    return 1
 }
 
 # ------------------------------------------------------------------
@@ -783,7 +919,7 @@ cmd_backup() {
 
     print_step "Creating backup..."
 
-    if run_compose exec -T postgres pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > "$backup_file"; then
+    if run_compose exec -T postgres pg_dump --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > "$backup_file"; then
         print_success "Backup created: $backup_file"
 
         # Clean old backups (keep last 14 days)
@@ -803,6 +939,7 @@ cmd_restore() {
     fi
 
     local backup_file="$1"
+    backup_file=$(readlink -f "$backup_file" 2>/dev/null || realpath "$backup_file" 2>/dev/null || echo "$backup_file")
 
     if [[ ! -f "$backup_file" ]]; then
         print_error "Backup file not found: $backup_file"
@@ -820,7 +957,7 @@ cmd_restore() {
 
     print_step "Restoring from $backup_file..."
 
-    if gunzip -c "$backup_file" | run_compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
+    if gunzip -c "$backup_file" | run_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
         print_success "Database restored successfully"
     else
         print_error "Restore failed"
@@ -855,9 +992,6 @@ cmd_destroy() {
     print_step "Stopping and removing containers..."
     run_compose down -v --remove-orphans 2>/dev/null || true
 
-    print_step "Removing data directories..."
-    rm -rf "$DATA_DIR" 2>/dev/null || true
-
     print_step "Removing install directory..."
     rm -rf "$INSTALL_DIR" 2>/dev/null || true
 
@@ -871,7 +1005,7 @@ cmd_destroy() {
 # VERSION & HELP
 # ------------------------------------------------------------------
 cmd_version() {
-    echo "DigitalDNS Manager v1.0.0"
+    echo "DigitalDNS Manager v1.1.0"
     echo "Install directory: $INSTALL_DIR"
     echo "Data directory: $DATA_DIR"
 

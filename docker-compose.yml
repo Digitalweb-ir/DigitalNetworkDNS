@@ -265,6 +265,7 @@ services:
     networks:
       dns_internal:
         ipv4_address: ${DNS_RECURSOR_INTERNAL_IP:-172.31.20.3}
+      dns_egress:
     env_file:
       - .env
     environment:
@@ -277,7 +278,7 @@ services:
       - "5300/udp"
       - "5300/tcp"
     healthcheck:
-      test: ["CMD", "rec_control", "--config-dir=/run/pdns-recursor", "ping"]
+      test: ["CMD", "setpriv", "--reuid=pdns", "--regid=pdns", "--groups=pdns", "rec_control", "--config-dir=/tmp/pdns-recursor-config", "--socket-dir=/tmp/pdns-recursor-socket", "ping"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -298,7 +299,6 @@ services:
       - no-new-privileges:true
     read_only: false
     tmpfs:
-      - /run:exec,size=10m
       - /tmp:exec,size=50m
 
   # Public DNS edge: owns the external DNS sockets and subscriber ACL.
@@ -321,7 +321,7 @@ services:
       - DNSDIST_ACL_FILE=/dns-acl/allow-from.txt
       - DNSDIST_CONTROL_DIR=/run/dnsdist/control
       - DNSDIST_CONSOLE_KEY_FILE=/run/secrets/dnsdist-console.key
-      - DNSDIST_RECURSOR_ADDRESS=dns-recursor:5300
+      - DNSDIST_RECURSOR_ADDRESS=${DNS_RECURSOR_INTERNAL_IP:-172.31.20.3}:5300
       - DNS_ENABLE_DOT=${DNS_ENABLE_DOT:-false}
       - DNS_ENABLE_DOH=${DNS_ENABLE_DOH:-false}
       - DNS_ENABLE_DOQ=${DNS_ENABLE_DOQ:-false}
@@ -329,7 +329,7 @@ services:
       - DNS_DOH_PATH=${DNS_DOH_PATH:-/dns-query}
       - DNS_TLS_CERT_FILE=/etc/digitaldns/certs/${DNS_PUBLIC_HOSTNAME:-dns.digitaldns.net}/fullchain.pem
       - DNS_TLS_KEY_FILE=/etc/digitaldns/certs/${DNS_PUBLIC_HOSTNAME:-dns.digitaldns.net}/privkey.pem
-      - DNS_DIST_CONFIG_FILE=/etc/dnsdist/dnsdist.conf
+      - DNSDIST_CONFIG=/tmp/dnsdist/dnsdist.conf
     ports:
       - "${DNS_PUBLIC_BIND_IP:-0.0.0.0}:${DNS_PUBLIC_PORT:-53}:53/udp"
       - "${DNS_PUBLIC_BIND_IP:-0.0.0.0}:${DNS_PUBLIC_PORT:-53}:53/tcp"
@@ -350,7 +350,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=8m
     stop_grace_period: 30s
     healthcheck:
-      test: ["CMD", "dnsdist", "--check-config", "-C", "/run/dnsdist/dnsdist.conf"]
+      test: ["CMD", "dnsdist", "--check-config", "-C", "/tmp/dnsdist/dnsdist.conf"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -390,6 +390,10 @@ networks:
     ipam:
       config:
         - subnet: ${DNS_INTERNAL_CIDR:-172.31.20.0/24}
+  dns_egress:
+    name: ${COMPOSE_PROJECT_NAME:-digitaldns}-dns-egress
+    driver: bridge
+    internal: false
 
 # ============================================================
 # VOLUMES
